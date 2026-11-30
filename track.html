@@ -2652,11 +2652,13 @@ window.WaybillPaper.set();
     const button=$('.acc-btn',item), panel=$('.acc-panel',item);
     const setOpen=open=>{item.classList.toggle('is-open',open);button.setAttribute('aria-expanded',String(open));panel.setAttribute('aria-hidden',String(!open));};
     setOpen(false);
-    /* 커서를 올리면 열림 · 커서가 떠나도 닫히지 않음(다른 질문에 올리면 그 질문이 열림) → 아래 푸터가 왔다갔다 하지 않음 */
+    /* 커서를 올리는 동안만 열림 · 커서가 벗어나면 닫힘 (키보드 포커스·터치 클릭도 지원) */
     const openOnly=()=>{ $$('#faq .acc-item').forEach(o=>{ if(o!==item&&o.classList.contains('is-open')){o.classList.remove('is-open');$('.acc-btn',o).setAttribute('aria-expanded','false');$('.acc-panel',o).setAttribute('aria-hidden','true');} }); setOpen(true); };
-    if(window.matchMedia('(hover: hover)').matches) button.addEventListener('mouseenter',openOnly);
+    const canHover=window.matchMedia('(hover: hover)').matches;
+    if(canHover){ item.addEventListener('mouseenter',openOnly); item.addEventListener('mouseleave',()=>{ if(!item.contains(document.activeElement)||!button.matches(':focus-visible')) setOpen(false); }); }
     button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))openOnly();});
-    button.addEventListener('click',()=>{ if(item.classList.contains('is-open')&&!window.matchMedia('(hover: hover)').matches) setOpen(false); else openOnly(); });
+    item.addEventListener('focusout',e=>{ if(!item.contains(e.relatedTarget)&&!item.matches(':hover')) setOpen(false); });
+    button.addEventListener('click',()=>{ if(!canHover){ item.classList.contains('is-open')?setOpen(false):openOnly(); } });
     button.addEventListener('keydown',event=>{if(event.key==='Escape'){setOpen(false);button.blur();}});
   });
   /* ---------- ?n= 바로가기 ---------- */
@@ -3958,5 +3960,25 @@ body[data-f] .examples.on-board{top:16px!important}
 .ship-info{border-bottom:0!important}
 </style>
 <script src="common/ez-common.js"></script><style id="ez-merge">.guide-card{display:none!important}</style>
+<script id="faq-stack">
+/* 푸터 고정: FAQ 뒤에 '답이 하나씩 열린 투명 복사본'을 겹쳐, 영역 높이를 항상 '가장 긴 답이 열린 높이'로 고정 → 설명글이 열리고 닫혀도 아래 푸터가 안 움직임 */
+(function(){
+  const faq=document.getElementById('faq'); if(!faq) return;
+  const stack=document.createElement('div'); stack.className='faq-stack';
+  faq.parentNode.insertBefore(stack,faq); stack.appendChild(faq);
+  faq.querySelectorAll('.acc-item').forEach((_,k)=>{
+    const g=faq.cloneNode(true); g.removeAttribute('id'); g.className+=' faq-ghost'; g.setAttribute('aria-hidden','true'); g.setAttribute('inert','');
+    g.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));
+    g.querySelectorAll('.acc-item').forEach((it,i)=>it.classList.toggle('is-open',i===k));
+    stack.appendChild(g);
+  });
+})();
+</script>
+<style id="faq-stack-css">
+.faq-stack{display:grid}
+.faq-stack > *{grid-area:1/1;min-width:0}
+.faq-stack .faq-ghost{visibility:hidden;pointer-events:none}
+.faq-stack .faq-ghost *{transition:none!important}
+</style>
 </body>
 </html>
