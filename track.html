@@ -4082,17 +4082,32 @@ body.has-result #main .intro{padding-top:0!important}
   var D = window.TRACK_DATA; if (!D) return;
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
-  /* 1) 아무 10자리 번호나 조회해도 '접수' 단계로 보여줌 (0000000000은 '찾을 수 없음' 예시로 남김) */
-  var base = D.SHIPMENTS['1111100000'], origFind = D.find;
+  /* 1) 직접 입력해서 조회하면 어떤 번호든 '접수' 단계부터 보여줌
+        - 예시 칩(접수·픽업·…·완료)을 누를 때만 그 단계 예시를 보여줌
+        - 0000000000은 '찾을 수 없는 번호' 예시로 남김 */
+  var base = D.SHIPMENTS['1111100000'], origFind = D.find, typed = {};
+  var received = function (n) { return Object.assign({}, base, { number: n }); };
   D.find = function (num) {
-    var r = origFind(num);
-    if (r.shipment || !base) return r;
-    if (r.number.length === 10 && r.number !== '0000000000') {
-      D.SHIPMENTS[r.number] = Object.assign({}, base, { number: r.number });
-      return { number: r.number, shipment: D.SHIPMENTS[r.number] };
-    }
+    var r = origFind(num), n = r.number;
+    if (!base || n.length !== 10 || n === '0000000000') return r;
+    if (typed[n] || !r.shipment) return { number: n, shipment: received(n) };
     return r;
   };
+  /* 직접 입력(본문 조회칸·헤더 조회칸·주소 ?awb=)은 '접수'로 표시 */
+  var form0 = $('#searchForm');
+  if (form0) form0.addEventListener('submit', function () {
+    var v = (($('#waybill') || {}).value || '').replace(/\D/g, '');
+    if (v.length === 10) typed[v] = true;
+    var s = $('#stgList'); if (s) s.innerHTML = '';   /* 같은 번호라도 단계별 기록을 새로 그림 */
+    /* 직접 입력은 예시가 아니므로 예시 칩 선택 표시를 지움 */
+    setTimeout(function () { document.querySelectorAll('#exampleChips .chip').forEach(function (c) { c.setAttribute('aria-pressed', 'false'); }); }, 0);
+  }, true);
+  /* 예시 칩을 누르면 그 단계 예시로 */
+  document.addEventListener('click', function (e) {
+    var c = e.target.closest('#exampleChips .chip'); if (!c) return;
+    delete typed[String(c.dataset.num || '').replace(/\D/g, '')];
+    var s = $('#stgList'); if (s) s.innerHTML = '';
+  }, true);
 
   /* 2) 헤더 조회칸: 배송조회 페이지에서는 새로고침 없이 바로 조회 + 주소의 ?awb= 번호 자동 조회 */
   function run(v) {
@@ -4100,9 +4115,39 @@ body.has-result #main .intro{padding-top:0!important}
     inp.value = String(v || '').replace(/\D/g, ''); form.requestSubmit();
   }
   function hookHeader() {
-    var h = document.querySelector('ez-header'), f = h && h.shadowRoot && h.shadowRoot.querySelector('.nav-track');
+    var h = document.querySelector('ez-header'), root = h && h.shadowRoot, f = root && root.querySelector('.nav-track');
     if (!f) return false;
-    f.addEventListener('submit', function (e) { e.preventDefault(); var i = f.querySelector('input'); run(i.value); i.value = ''; i.blur(); });
+    var inp = f.querySelector('input');
+    f.addEventListener('submit', function (e) { e.preventDefault(); close(); run(inp.value); inp.value = ''; inp.blur(); });
+
+    /* 3) 헤더 조회칸을 누르면 '최근 조회' 창 (헤더는 Shadow DOM이라 창과 스타일을 헤더 안에 직접 넣음) */
+    var css = document.createElement('style');
+    css.textContent = '.nav-track{position:relative}' +
+      '.hw-drop{position:absolute;left:-8px;right:-8px;top:calc(100% + 10px);z-index:260;background:#fff;border:1px solid #E8E7E3;border-radius:16px;box-shadow:0 16px 34px -14px rgba(20,20,20,.28);padding:14px;text-align:left;opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .18s,transform .18s,visibility .18s;font-family:Pretendard,"Pretendard Variable",system-ui,sans-serif}' +
+      '.hw-drop.is-open{opacity:1;visibility:visible;transform:none}' +
+      '.hw-drop p{margin:0 0 8px;font-size:12px;font-weight:500;color:#8D8A83;letter-spacing:-.01em}' +
+      '.hw-drop .hw-row{display:flex;flex-wrap:wrap;gap:6px}' +
+      '.hw-drop .hw-row button{all:unset;cursor:pointer;display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;border:1px solid #E8E7E3;background:#fff;color:#141414;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;box-sizing:border-box}' +
+      '.hw-drop .hw-row button:hover,.hw-drop .hw-row button:focus-visible{background:#141414;border-color:#141414;color:#fff}' +
+      '.hw-drop .hw-empty{font-size:12.5px;color:#A9A6A0}';
+    root.appendChild(css);
+    var d = document.createElement('div'); d.className = 'hw-drop'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '최근 조회');
+    f.appendChild(d);
+    function fill() {
+      var rec = Array.prototype.slice.call(document.querySelectorAll('#recentChips .chip'));
+      d.innerHTML = '<p>최근 조회</p>' + (rec.length
+        ? '<div class="hw-row">' + rec.map(function (c) { var n = String(c.dataset.num || c.textContent).replace(/\D/g, ''); return '<button type="button" data-n="' + n + '">' + D.format(n) + '</button>'; }).join('') + '</div>'
+        : '<div class="hw-empty">아직 조회한 번호가 없습니다</div>');
+    }
+    function open() { fill(); d.classList.add('is-open'); }
+    function close() { d.classList.remove('is-open'); }
+    inp.addEventListener('focus', open);
+    inp.addEventListener('click', open);
+    inp.addEventListener('input', close);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') { close(); inp.blur(); } });
+    d.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    d.addEventListener('click', function (e) { var b = e.target.closest('button[data-n]'); if (!b) return; close(); inp.blur(); run(b.dataset.n); });
+    document.addEventListener('click', function (e) { if (e.composedPath().indexOf(f) < 0) close(); });
     return true;
   }
   if (!hookHeader()) customElements.whenDefined('ez-header').then(function () { setTimeout(hookHeader, 0); });
